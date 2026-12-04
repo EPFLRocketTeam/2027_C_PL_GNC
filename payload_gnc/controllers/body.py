@@ -82,6 +82,30 @@ class Body:
         if st == self.ST.XYZ: return float(np.linalg.norm(self.vel))
         else: return self.vel.copy()
 
+    def get_ang_tan(self, center_pos):
+
+        velocity = np.asarray(self.vel[: XY], dtype=float)
+        radial = (np.asarray(self.pos[: XY], dtype=float) -
+                  np.asarray(center_pos[: XY], dtype=float))
+
+        speed = np.linalg.norm(velocity)
+        distance = np.linalg.norm(radial)
+
+        if speed <= 1e-6 or distance <= 1e-6:
+            return np.nan
+
+        velocity_unit = velocity / speed
+        tangent = np.array([-radial[Y], radial[X]]) / distance
+
+        # Choose the tangent direction closest to the velocity.
+        if np.dot(velocity_unit, tangent) < 0:
+            tangent = -tangent
+
+        cross = (velocity_unit[X] * tangent[Y] - velocity_unit[Y] * tangent[X])
+        dot = np.dot(velocity_unit, tangent)
+
+        return float(np.arctan2(cross, dot))
+
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
     def set_goal(self, goal_pos=None, grounded=False):

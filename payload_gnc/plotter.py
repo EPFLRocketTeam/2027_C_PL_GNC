@@ -63,6 +63,8 @@ class Plotter:
         self.phases = log[Log.ID.PHASES]
         self.centers = log[Log.ID.CENTERS]
 
+        self.recovery = log[Log.ID.RECOVERY]
+
         self.init_position = self.positions[0].copy()
 
         self.file_name = file_name
@@ -82,18 +84,25 @@ class Plotter:
 
     def __define_plots(self):
         return [
+        # dict(
+        #             times=self.times,
+        #             data=self.speed_xy,
+        #             color="green",
+        #             label="Speed",
+        #             stepped=False,
+        # ),
+        # dict(
+        #             times=self.times,
+        #             data=self.velocities[:, Z],
+        #             color="blue",
+        #             label="Speed: Z",
+        #             stepped=False,
+        # ),
                     dict(
                                 times=self.times,
-                                data=self.speed_xy,
-                                color="green",
-                                label="Speed",
-                                stepped=False,
-                    ),
-                    dict(
-                                times=self.times,
-                                data=self.velocities[:, Z],
-                                color="blue",
-                                label="Speed: Z",
+                                data=self.recovery,
+                                color="orange",
+                                label="Recovery",
                                 stepped=False,
                     ),
                     dict(
@@ -111,7 +120,6 @@ class Plotter:
                                 ylabel="[m]",
                                 mmin=-50,
                                 mmax=50,
-                                width=1,
                     )]
 
     def __define_table_rows(self):
@@ -210,8 +218,9 @@ class Plotter:
                     self.brake_commands,
                     where="post",
                     color="red",
-                    linestyle="--",
+                    linestyle="-",
                     label="Brake command",
+                    linewidth=1,
         )
 
         time_line = ax.axvline(

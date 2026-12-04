@@ -17,6 +17,7 @@ class Log:
         INTEGRALS = auto()
         PHASES = auto()
         CENTERS = auto()
+        RECOVERY = auto()
 
     def __init__(self):
         self.VRB_ID = "––LOG | "
@@ -56,12 +57,13 @@ class Log:
         data = np.array([center[X], center[Y], center[Z], r], dtype=float)
         self.data[self.ID.CENTERS].append(data)
 
-    def update(self, B, brake_command, integral, error, phase):
+    def update(self, B, brake_command, integral, error, phase, recovery):
 
         self.data[self.ID.BODY].append(deepcopy(B))
         self.data[self.ID.BRAKE_COMMANDS].append(float(brake_command))
         self.data[self.ID.ERRORS].append(np.array(error, dtype=float, copy=True))
         self.data[self.ID.INTEGRALS].append(float(integral))
+        self.data[self.ID.RECOVERY].append(float(recovery))
 
         phases = self.data[self.ID.PHASES]
 

@@ -354,11 +354,11 @@ class GN_Controller:
         if self.P == FP.LOOP: self.__update_r()
         # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
-        self.B.brakes, self.error, brake_command, integral = self.C.update(self.B, self.center_pos, self.r)
+        self.B.brakes, error, brake_command, integral, recovery = self.C.update(self.B, self.center_pos, self.r)
 
         # Update Logger ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
-        self.L.update(self.B, brake_command, integral, self.error, self.P)
+        self.L.update(self.B, brake_command, integral, error, self.P, recovery)
 
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 

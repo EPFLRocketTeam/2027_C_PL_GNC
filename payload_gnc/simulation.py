@@ -33,6 +33,9 @@ class Simulator:
         self.model = self.__init_model(aircraft, configs)
         self.state = self.__init_state()
 
+        self.brake = np.zeros(2, dtype=float)
+        self.brake_rate = 0.1    # Example: brake fraction per second.
+
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
     def __print_progress(self, step=100):
@@ -88,7 +91,15 @@ class Simulator:
 
     def step(self, brakes):
 
-        self.brake = brakes
+        # self.brake = brakes
+
+        target = np.asarray(brakes, dtype=float)
+
+        max_change = self.brake_rate * self.dt
+
+        self.brake = self.brake + np.clip(
+                    target - self.brake, -max_change, max_change,
+        )
 
         with redirect_stdout(io.StringIO()):
             times, states = gsim.simulator.simulate(

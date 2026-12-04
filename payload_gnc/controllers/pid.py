@@ -149,14 +149,14 @@ class PID_Rotation(Controller):
 
     def __init__(self, config, dt, max_brake, goal_pos=None):
         super().__init__(config, "PID", dt, "m", max_brake, goal_pos)
+        self.vrb_rec = True
+
         self.mx_ang = np.pi * (1 / 6)
 
-        self.center_pos = None
         self.to_center = None
         self.r = None
 
-        # self.orbit_direction = 1    # +1 clockwise, -1 counterclockwise (NED).
-        self.recovery_active = False
+        self.recovery = False
 
         # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
@@ -179,37 +179,38 @@ class PID_Rotation(Controller):
             self.brake = [brake[Y], brake[X]]
             self.brake_command = -self.brake_command
 
-    def __update_extreme(self, B: Body):
-        vel = np.asarray(B.vel[: XY], dtype=float)
-        speed = np.linalg.norm(vel)
-        dist_to_center = np.linalg.norm(self.to_center)
+    def __update_recovery(self, B: Body, center_pos):
+        ang_tan = B.get_ang_tan(center_pos)
+        # print_message(self.VRB_ID, f"ang_tan: {ang_tan}", time=B.time)
 
-        vel_unit = vel / speed
-        to_center_unit = self.to_center / dist_to_center
+        if abs(ang_tan) > 0.6 and self.recovery == False:
+            self.recovery = True
 
-        dot_vel_center = np.dot(vel_unit, to_center_unit)
+            if self.vrb_rec:
+                print_message(self.VRB_ID, f"Recovery mode: {self.recovery}", time=B.time)
 
-        if abs(dot_vel_center) > 0.5: self.recovery_active = True
-        elif abs(dot_vel_center) < 0.2: self.recovery_active = False
-        
-        # print_message(self.VRB_ID, f"Recovery mode: {self.recovery_active}", time=B.time)
+        elif abs(ang_tan) <= 0.1 and self.recovery ==True:
+            self.recovery = False
 
-        # if self.recovery_active:
-        #     self.brake_command = self.max_brake
-        #     if self.error > 0: self.brake_command *= -1
+            if self.vrb_rec:
+                print_message(self.VRB_ID, f"Recovery mode: {self.recovery}", time=B.time)
 
-        #     self._set_brake()
+        if self.recovery:
+            self.brake_command = self.max_brake * np.sign(ang_tan)
 
-        #     print_message(self.VRB_ID, f"Recovery mode: {self.recovery_active}", time=B.time)
+            self._set_brake()
+
+        self.ang_tan = ang_tan
 
     def update(self, B, center_pos, r):
+
         self._update_error(B, center_pos, r)
         self._print_error()
 
         self._update_basic(B)
 
-        self.__update_extreme(B)
-
         self.__update_brake_side(B)
 
-        return self.brake, self.error, self.brake_command, self.integral
+        self.__update_recovery(B, center_pos)
+
+        return self.brake, self.error, self.brake_command, self.integral, self.ang_tan

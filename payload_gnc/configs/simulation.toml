@@ -1,6 +1,6 @@
 [controller]
-    dt = 2          # s
-    goal_position = [200.0, 0, 0.0]  # m; 
+    dt = 1          # s
+    goal_position = [500.0, 0, 0.0]  # m; 
 
     max_brake = 0.5
     arrival_margin=50.0
@@ -8,28 +8,26 @@
     stabilisation_time = 10
     # –––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
     [controller.pid_C]
-        kp = 0.01
-        kd = 0.2
-        ki = 0.0001
-        ki_max = 10000
-
-
+        kp = 0.05
+        kd = 0.5
+        ki = 0.001
+        ki_max = 800
 # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
-# ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
-
 [simulation]
     t_sim = 3000.0                  # s
-
     init_pos = [0.0, 0.0, -400.0]      # m; NED coordinates
     init_euler = [0.0, 0.0, 90.0]          # deg; NED Euler angles
     
-    
-    init_wind = [0, 0, 0]      # m; NED coordinates
+    init_wind = [0.5, 0.5, 0]      # m; NED coordinates
+    # init_wind = [0.15, 0.15, 0]      # m; NED coordinates
+    # init_wind = [0, 0, 0]      # m; NED coordinates
+
+
+
+
     rho_air = 1.225                  # kg/m³
-
 # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
-
 [aircraft]
     [aircraft.payload]
         mass = 15.0  # kg; suspended mass, excluding wing
