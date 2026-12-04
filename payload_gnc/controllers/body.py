@@ -7,16 +7,6 @@ from payload_gnc.logger import *
 
 
 
-ARRIVAL_Z = 100
-Z_COEFF = 3
-DEG_TOL = 15
-
-GOAL_ANG_MARGIN = np.deg2rad(0.5)
-
-
-
-
-
 class Body:
 
     class ST(Enum):
@@ -24,7 +14,7 @@ class Body:
         XY = auto()
         XYZ = auto()
 
-    def __init__(self, goal_position, initial_position, goal_margin, brakes=[0, 0], n=5, time=0):
+    def __init__(self, goal_position, initial_position, brakes=[0, 0], n=5, time=0):
 
         # Verboooooooose ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
@@ -126,15 +116,15 @@ class Body:
 
     def is_goal_passed(self, center_pos):
         center = np.asarray(center_pos, dtype=float)[: 2]
-        to_goal = self.goal_pos[: 2] - center
-        to_pos = self.pos[: 2] - center
+        to_goal = self.goal_pos[: XY] - center
+        to_pos = self.pos[: XY] - center
 
         # Signed perpendicular distance from the centre–goal line [m].
         goal_distance = np.linalg.norm(to_goal)
         if goal_distance <= 1e-12:
             return False
 
-        side = (to_goal[0] * to_pos[1] - to_goal[1] * to_pos[0]) / goal_distance
+        side = (to_goal[X] * to_pos[Y] - to_goal[Y] * to_pos[X]) / goal_distance
 
         # On the line: keep the last known side until we clearly cross.
         if abs(side) <= 1e-6:

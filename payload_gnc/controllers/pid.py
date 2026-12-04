@@ -151,7 +151,8 @@ class PID_Rotation(Controller):
         super().__init__(config, "PID", dt, "m", max_brake, goal_pos)
         self.vrb_rec = True
 
-        self.mx_ang = np.pi * (1 / 6)
+        self.max_ang_tan = config["max_ang_tan"]
+        self.min_ang_tan = config["min_ang_tan"]
 
         self.to_center = None
         self.r = None
@@ -180,27 +181,27 @@ class PID_Rotation(Controller):
             self.brake_command = -self.brake_command
 
     def __update_recovery(self, B: Body, center_pos):
-        ang_tan = B.get_ang_tan(center_pos)
+        ang = B.get_ang_tan(center_pos)
         # print_message(self.VRB_ID, f"ang_tan: {ang_tan}", time=B.time)
 
-        if abs(ang_tan) > 0.6 and self.recovery == False:
+        if abs(ang) > self.max_ang_tan and self.recovery == False:
             self.recovery = True
 
             if self.vrb_rec:
                 print_message(self.VRB_ID, f"Recovery mode: {self.recovery}", time=B.time)
 
-        elif abs(ang_tan) <= 0.1 and self.recovery ==True:
+        elif abs(ang) < self.min_ang_tan and self.recovery ==True:
             self.recovery = False
 
             if self.vrb_rec:
                 print_message(self.VRB_ID, f"Recovery mode: {self.recovery}", time=B.time)
 
         if self.recovery:
-            self.brake_command = self.max_brake * np.sign(ang_tan)
+            self.brake_command = self.max_brake * np.sign(ang)
 
             self._set_brake()
 
-        self.ang_tan = ang_tan
+        self.ang_tan = ang
 
     def update(self, B, center_pos, r):
 

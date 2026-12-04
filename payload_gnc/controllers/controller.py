@@ -13,11 +13,6 @@ from payload_gnc.controllers.body import Body
 # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
-R_MIN = 150
-INCREASE_COEFF = 1.25
-INIT_CENTER_COEFF = 2.1
-OPTIMAL_LOOP_NB = 2
-
 
 
 
@@ -80,9 +75,7 @@ class GN_Controller:
 
         self.dt = config["dt"]
 
-        self.arrival_margin = config["arrival_margin"]
         self.stabilisation_time = config["stabilisation_time"]
-        self.goal_margin = config["goal_margin"]
 
         # Status ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
@@ -97,15 +90,15 @@ class GN_Controller:
         self.h_loop = None
         self.center_pos = None
         self.r = None
-        self.r_min = R_MIN
+        self.r_min = config["r_min"]
+        self.init_r_coeff = config["init_r_coeff"]
+        self.opti_loops_nb = config["opti_loops_nb"]
         self.init_circle_pos = None
         self.init_circle_side = None
-
         # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
         self.B = Body(goal_position=np.asarray(config["goal_position"]),
-                      initial_position=np.asarray(initial_position),
-                      goal_margin=config["goal_margin"])
+                      initial_position=np.asarray(initial_position))
 
         self.PID_C = PID_Rotation(config["pid_C"],
                                   config["dt"],
@@ -119,7 +112,7 @@ class GN_Controller:
         self.P = self.Phase(FP.STABILISATION, self.time, self.B.init_pos, goal_pos=self.B.goal_pos)
 
         self.loop_direction = None
-        self.radius_gain = 0.1    # Example correction gain per update.
+        self.radius_gain = config["radius_gain"]
 
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
@@ -188,7 +181,7 @@ class GN_Controller:
 
         # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
-        self.r = to_goal_norm / INIT_CENTER_COEFF
+        self.r = to_goal_norm / self.init_r_coeff
         self.center_pos[: XY] = goal + to_goal_dir * self.r
 
         self.__print_center()
@@ -210,7 +203,7 @@ class GN_Controller:
             h_loop = h / loop_nb
             r = self.__get_r_loop_h(h_loop)
 
-            if r < R_MIN: break
+            if r < self.r_min: break
             # print(f"r={r}, h_loop={h_loop}, loop_nb={loop_nb}")
 
             r_pot.append(r)
@@ -221,9 +214,9 @@ class GN_Controller:
         r_pot_nb = len(r_pot)
 
         if r_pot_nb == 0:
-            self.r = R_MIN
+            self.r = self.r_min
             self.loops_nb = 1
-        elif r_pot_nb <= OPTIMAL_LOOP_NB:
+        elif r_pot_nb <= self.opti_loops_nb:
             self.r = r_pot[-1]
             self.loops_nb = r_pot_nb
         else:
@@ -246,35 +239,21 @@ class GN_Controller:
     def __update_r(self):
         two_pi = 2 * np.pi
 
-        if self.h_loop <= 0:
-            return
+        vel = np.asarray(self.B.vel[: XY], dtype=float)
 
-        center = np.asarray(self.center_pos[: 2], dtype=float)
-        position = np.asarray(self.B.pos[: 2], dtype=float)
-        goal = np.asarray(self.B.goal_pos[: 2], dtype=float)
-        velocity = np.asarray(self.B.vel[: 2], dtype=float)
-
-        to_position = position - center
-        to_goal = goal - center
-
-        if min(np.linalg.norm(to_position), np.linalg.norm(to_goal),
-               np.linalg.norm(velocity)) <= 1e-6:
-            return
-
-        if self.B.vel[Z] <= 1e-6:
-            return
+        to_position = self.B.pos[: XY] - self.center_pos[: XY]
+        to_goal = self.B.goal_pos[: XY] - self.center_pos[: XY]
 
         # 1. Determine the orbit direction once per loop phase.
         if self.loop_direction is None:
-            cross = (to_position[0] * velocity[1] - to_position[1] * velocity[0])
+            cross = (to_position[X] * vel[Y] - to_position[Y] * vel[X])
 
-            if abs(cross) <= 1e-12:
-                return
+            if abs(cross) <= 1e-12: return
 
             self.loop_direction = 1 if cross > 0 else -1
 
         # Directed angle from the goal radius to the current radius.
-        cross = (to_goal[0] * to_position[1] - to_goal[1] * to_position[0])
+        cross = (to_goal[X] * to_position[Y] - to_goal[Y] * to_position[X])
         dot = np.dot(to_goal, to_position)
 
         progress_angle = (self.loop_direction * np.arctan2(cross, dot)) % two_pi
@@ -283,9 +262,7 @@ class GN_Controller:
         remaining_angle = two_pi - progress_angle
 
         # 2. Height above the final goal, using NED coordinates.
-        height = max(
-                    float(self.B.goal_pos[Z] - self.B.pos[Z]), 0.0,
-        )
+        height = max(float(self.B.goal_pos[Z] - self.B.pos[Z]), 0.0)
 
         loop_nb = int(height / self.h_loop)
         remaining_height = height - self.h_loop * loop_nb
@@ -295,23 +272,18 @@ class GN_Controller:
             remaining_height = min(self.h_loop, height)
 
         # 3. Predicted height loss over the remaining arc.
-        estimated_loss = self.__get_h_loop_r(
-                    self.r, angle=remaining_angle,
-        )
+        estimated_loss = self.__get_h_loop_r(self.r, angle=remaining_angle)
 
-        if not np.isfinite(estimated_loss):
-            return
+        if not np.isfinite(estimated_loss): return
 
         # 4. Positive error means more height must be lost.
         self.height_loss_error = remaining_height - estimated_loss
 
         # 5. Increase radius to lengthen the path, or decrease it.
-        self.r = max(
-                    R_MIN, self.r + self.radius_gain * self.height_loss_error,
-        )
+        self.r = max(self.r_min, self.r + self.radius_gain * self.height_loss_error)
 
         # Keep the goal on the circle.
-        self.center_pos[: 2] = goal + self.center_dir * self.r
+        self.center_pos[: XY] = self.B.goal_pos[: XY] + self.center_dir * self.r
 
     def __update_phase(self):
 
