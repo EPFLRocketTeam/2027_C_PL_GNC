@@ -133,6 +133,17 @@ class GN_Controller:
 
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
+    def __init_loop_direction(self, to_position):
+        vel = np.asarray(self.B.vel[: XY], dtype=float)
+
+        # 1. Determine the orbit direction once per loop phase.
+        if self.loop_direction is None:
+            cross = (to_position[X] * vel[Y] - to_position[Y] * vel[X])
+
+            if abs(cross) <= 1e-12: return
+
+            self.loop_direction = 1 if cross > 0 else -1
+
     def __set_phase(self, phase):
 
         self.P.set(phase, self.time, self.B.pos, self.B.goal_pos)
@@ -162,6 +173,29 @@ class GN_Controller:
         speed_xy = self.B.get_speed(Body.ST.XY)
         duration = h / self.B.vel[Z]
         return duration * speed_xy / abs(angle)
+
+    def __get_remaining_angle(self, to_position):
+        to_goal = self.B.goal_pos[: XY] - self.center_pos[: XY]
+        # Directed angle from the goal radius to the current radius.
+        cross = (to_goal[X] * to_position[Y] - to_goal[Y] * to_position[X])
+        dot = np.dot(to_goal, to_position)
+
+        progress_angle = (self.loop_direction * np.arctan2(cross, dot)) % (2 * np.pi)
+
+        return (2 * np.pi) - progress_angle
+
+    def __get_remaining_height(self):
+        # 2. Height above the final goal, using NED coordinates.
+        height = max(float(self.B.goal_pos[Z] - self.B.pos[Z]), 0.0)
+
+        loop_nb = int(height / self.h_loop)
+        remaining_height = height - self.h_loop * loop_nb
+
+        # At an exact multiple, target the next lower level.
+        if height > 0 and np.isclose(remaining_height, 0.0, atol=1e-6):
+            remaining_height = min(self.h_loop, height)
+
+        return remaining_height
 
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
@@ -237,39 +271,14 @@ class GN_Controller:
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
     def __update_r(self):
-        two_pi = 2 * np.pi
-
-        vel = np.asarray(self.B.vel[: XY], dtype=float)
 
         to_position = self.B.pos[: XY] - self.center_pos[: XY]
-        to_goal = self.B.goal_pos[: XY] - self.center_pos[: XY]
 
-        # 1. Determine the orbit direction once per loop phase.
-        if self.loop_direction is None:
-            cross = (to_position[X] * vel[Y] - to_position[Y] * vel[X])
+        self.__init_loop_direction(to_position)
 
-            if abs(cross) <= 1e-12: return
-
-            self.loop_direction = 1 if cross > 0 else -1
-
-        # Directed angle from the goal radius to the current radius.
-        cross = (to_goal[X] * to_position[Y] - to_goal[Y] * to_position[X])
-        dot = np.dot(to_goal, to_position)
-
-        progress_angle = (self.loop_direction * np.arctan2(cross, dot)) % two_pi
-
-        self.angular_progress = progress_angle / two_pi
-        remaining_angle = two_pi - progress_angle
-
-        # 2. Height above the final goal, using NED coordinates.
-        height = max(float(self.B.goal_pos[Z] - self.B.pos[Z]), 0.0)
-
-        loop_nb = int(height / self.h_loop)
-        remaining_height = height - self.h_loop * loop_nb
-
-        # At an exact multiple, target the next lower level.
-        if height > 0 and np.isclose(remaining_height, 0.0, atol=1e-6):
-            remaining_height = min(self.h_loop, height)
+        remaining_angle = self.__get_remaining_angle(to_position)
+        remaining_height = self.__get_remaining_height()
+        # print_message(self.VRB_ID, f"rem_ang: {remaining_angle}", self.time)
 
         # 3. Predicted height loss over the remaining arc.
         estimated_loss = self.__get_h_loop_r(self.r, angle=remaining_angle)
@@ -277,10 +286,10 @@ class GN_Controller:
         if not np.isfinite(estimated_loss): return
 
         # 4. Positive error means more height must be lost.
-        self.height_loss_error = remaining_height - estimated_loss
+        height_loss_error = remaining_height - estimated_loss
 
         # 5. Increase radius to lengthen the path, or decrease it.
-        self.r = max(self.r_min, self.r + self.radius_gain * self.height_loss_error)
+        self.r = max(self.r_min, self.r + self.radius_gain * height_loss_error)
 
         # Keep the goal on the circle.
         self.center_pos[: XY] = self.B.goal_pos[: XY] + self.center_dir * self.r
