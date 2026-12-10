@@ -6,7 +6,7 @@ from enum import Enum, auto
 import pfh.glidersim as gsim
 
 from payload_gnc.gsim_helper import *
-from payload_gnc.controllers.pid import PID_Rotation
+from payload_gnc.controllers.pid import PID_Orbital, PID_Radial
 from payload_gnc.logger import Log
 from payload_gnc.controllers.body import Body
 
@@ -90,7 +90,7 @@ class GN_Controller:
         self.h_loop = None
         self.center_pos = None
         self.r = None
-        self.r_min = config["r_min"]
+
         self.init_r_coeff = config["init_r_coeff"]
         self.opti_loops_nb = config["opti_loops_nb"]
         self.init_circle_pos = None
@@ -100,19 +100,18 @@ class GN_Controller:
         self.B = Body(goal_position=np.asarray(config["goal_position"]),
                       initial_position=np.asarray(initial_position))
 
-        self.PID_C = PID_Rotation(config["pid_C"],
-                                  config["dt"],
-                                  config["max_brake"],
-                                  goal_pos=self.B.goal_pos)
+        self.PID_O = PID_Orbital(config["pid_O"],
+                                 config["dt"],
+                                 config["max_brake"],
+                                 goal_pos=self.B.goal_pos)
 
-        self.C = self.PID_C
+        self.C = self.PID_O
+
+        self.C_R = PID_Radial(config["pid_R"], config["dt"])
 
         self.L = log
 
         self.P = self.Phase(FP.STABILISATION, self.time, self.B.init_pos, goal_pos=self.B.goal_pos)
-
-        self.loop_direction = None
-        self.radius_gain = config["radius_gain"]
 
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
@@ -133,17 +132,6 @@ class GN_Controller:
 
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
-    def __init_loop_direction(self, to_position):
-        vel = np.asarray(self.B.vel[: XY], dtype=float)
-
-        # 1. Determine the orbit direction once per loop phase.
-        if self.loop_direction is None:
-            cross = (to_position[X] * vel[Y] - to_position[Y] * vel[X])
-
-            if abs(cross) <= 1e-12: return
-
-            self.loop_direction = 1 if cross > 0 else -1
-
     def __set_phase(self, phase):
 
         self.P.set(phase, self.time, self.B.pos, self.B.goal_pos)
@@ -152,14 +140,6 @@ class GN_Controller:
             print_change(self.VRB_ID, self.P.ex, self.P.now, self.time)
 
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
-
-    def __get_h_loop_r(self, R, angle=(2 * np.pi)):
-
-        speed_xy = self.B.get_speed(Body.ST.XY)
-
-        duration = R * abs(angle) / speed_xy
-
-        return self.B.vel[Z] * duration
 
     def __get_r_loop_h(self, h, angle=2 * np.pi):
         speed_xy = self.B.get_speed(Body.ST.XY)
@@ -173,29 +153,6 @@ class GN_Controller:
         speed_xy = self.B.get_speed(Body.ST.XY)
         duration = h / self.B.vel[Z]
         return duration * speed_xy / abs(angle)
-
-    def __get_remaining_angle(self, to_position):
-        to_goal = self.B.goal_pos[: XY] - self.center_pos[: XY]
-        # Directed angle from the goal radius to the current radius.
-        cross = (to_goal[X] * to_position[Y] - to_goal[Y] * to_position[X])
-        dot = np.dot(to_goal, to_position)
-
-        progress_angle = (self.loop_direction * np.arctan2(cross, dot)) % (2 * np.pi)
-
-        return (2 * np.pi) - progress_angle
-
-    def __get_remaining_height(self):
-        # 2. Height above the final goal, using NED coordinates.
-        height = max(float(self.B.goal_pos[Z] - self.B.pos[Z]), 0.0)
-
-        loop_nb = int(height / self.h_loop)
-        remaining_height = height - self.h_loop * loop_nb
-
-        # At an exact multiple, target the next lower level.
-        if height > 0 and np.isclose(remaining_height, 0.0, atol=1e-6):
-            remaining_height = min(self.h_loop, height)
-
-        return remaining_height
 
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
@@ -220,7 +177,7 @@ class GN_Controller:
 
         self.__print_center()
 
-    def __init_loops_nb(self):
+    def __init_loops(self):
 
         direction = self.center_pos[: XY] - self.B.goal_pos[: XY]
         self.center_dir = direction / np.linalg.norm(direction)
@@ -237,26 +194,18 @@ class GN_Controller:
             h_loop = h / loop_nb
             r = self.__get_r_loop_h(h_loop)
 
-            if r < self.r_min: break
-            # print(f"r={r}, h_loop={h_loop}, loop_nb={loop_nb}")
+            if r < self.C_R.r_min: break
 
-            r_pot.append(r)
+            r_pot.append((loop_nb, r))
             loop_nb += 1
 
         self.__print_loop_no_found(r_pot)
 
-        r_pot_nb = len(r_pot)
 
-        if r_pot_nb == 0:
-            self.r = self.r_min
-            self.loops_nb = 1
-        elif r_pot_nb <= self.opti_loops_nb:
-            self.r = r_pot[-1]
-            self.loops_nb = r_pot_nb
-        else:
-            r_pot_id = int(r_pot_nb / 2)
-            self.r = r_pot[r_pot_id]
-            self.loops_nb = r_pot_id + 1
+
+        self.loops_nb, self.r = min(
+            r_pot,
+            key=lambda candidate: (abs(candidate[0] - self.opti_loops_nb), candidate[0]))
 
         self.h_loop = h / self.loops_nb
 
@@ -269,30 +218,6 @@ class GN_Controller:
 
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
     # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
-
-    def __update_r(self):
-
-        to_position = self.B.pos[: XY] - self.center_pos[: XY]
-
-        self.__init_loop_direction(to_position)
-
-        remaining_angle = self.__get_remaining_angle(to_position)
-        remaining_height = self.__get_remaining_height()
-        # print_message(self.VRB_ID, f"rem_ang: {remaining_angle}", self.time)
-
-        # 3. Predicted height loss over the remaining arc.
-        estimated_loss = self.__get_h_loop_r(self.r, angle=remaining_angle)
-
-        if not np.isfinite(estimated_loss): return
-
-        # 4. Positive error means more height must be lost.
-        height_loss_error = remaining_height - estimated_loss
-
-        # 5. Increase radius to lengthen the path, or decrease it.
-        self.r = max(self.r_min, self.r + self.radius_gain * height_loss_error)
-
-        # Keep the goal on the circle.
-        self.center_pos[: XY] = self.B.goal_pos[: XY] + self.center_dir * self.r
 
     def __update_phase(self):
 
@@ -315,7 +240,9 @@ class GN_Controller:
         # PHASE DEFAULT: Approach the final goal position
         elif self.P == FP.APPROACH and self.B.is_goal_passed(self.center_pos):
             self.__set_phase(FP.LOOP)
-            self.__init_loops_nb()
+            self.__init_loops()
+
+            self.C_R.init_looping(self.B, self.h_loop, self.center_pos)
 
             self.L.update_centers(self.center_pos, self.r)
 
@@ -332,7 +259,9 @@ class GN_Controller:
         # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
         if self.P == FP.STABILISATION: return
         # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
-        if self.P == FP.LOOP: self.__update_r()
+        if self.P == FP.LOOP:
+            self.r, self.center_pos[: XY], error_r = self.C_R.update(self.B, self.r, self.center_pos, self.center_dir)
+            self.L.update_r(self.r, self.center_pos, error_r, self.time)
         # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
         self.B.brakes, error, brake_command, integral, recovery = self.C.update(self.B, self.center_pos, self.r)

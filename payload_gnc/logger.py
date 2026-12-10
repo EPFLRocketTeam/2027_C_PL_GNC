@@ -14,10 +14,12 @@ class Log:
         BODY = auto()
         BRAKE_COMMANDS = auto()
         ERRORS = auto()
+        ERRORS_R = auto()
         INTEGRALS = auto()
         PHASES = auto()
         CENTERS = auto()
         RECOVERY = auto()
+        UPDATED_CENTERS = auto()
 
     def __init__(self):
         self.VRB_ID = "––LOG | "
@@ -33,7 +35,7 @@ class Log:
         target_len = len(self.data[self.ID.BODY])
 
         for key, values in self.data.items():
-            if key == self.ID.PHASES or key == self.ID.CENTERS:
+            if key in (self.ID.PHASES, self.ID.CENTERS, self.ID.UPDATED_CENTERS):
                 # Keep phase snapshots as a list; do not pad them.
                 continue
 
@@ -47,8 +49,7 @@ class Log:
             if missing_len < 0:
                 raise ValueError(f"{key.name} has more samples than STATES.")
 
-            padding = np.full((missing_len, ) + data.shape[1 :], np.nan,
-                             )
+            padding = np.full((missing_len, ) + data.shape[1 :], np.nan)
 
             self.data[key] = np.concatenate((padding, data), axis=0)
 
@@ -56,6 +57,13 @@ class Log:
 
         data = np.array([center[X], center[Y], center[Z], r], dtype=float)
         self.data[self.ID.CENTERS].append(data)
+
+    def update_r(self, r, center_pos, error_r, time):
+        self.data[self.ID.UPDATED_CENTERS].append({
+                    "t": float(time),
+                    "r": float(r),
+                    "c": np.array(center_pos, dtype=float, copy=True), })
+        self.data[self.ID.ERRORS_R].append(np.array(error_r, dtype=float, copy=True))
 
     def update(self, B, brake_command, integral, error, phase, recovery):
 

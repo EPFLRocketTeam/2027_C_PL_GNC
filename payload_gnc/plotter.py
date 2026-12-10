@@ -38,6 +38,7 @@ class Plotter:
         position_text: object = None
         position_arrow: object = None
 
+        center_artists: list = field(default_factory=list)
         time_lines: list = field(default_factory=list)
 
     def __init__(self, log, output_path, file_name):
@@ -58,10 +59,14 @@ class Plotter:
 
         self.brake_commands = np.asarray(log[Log.ID.BRAKE_COMMANDS])
         self.errors = np.asarray(log[Log.ID.ERRORS])
+        self.errors_r = np.asarray(log[Log.ID.ERRORS_R])
 
         self.integrals = np.asarray(log[Log.ID.INTEGRALS])
         self.phases = log[Log.ID.PHASES]
         self.centers = log[Log.ID.CENTERS]
+
+        self.updated_centers = sorted(log[Log.ID.UPDATED_CENTERS], key=lambda entry: entry["t"])
+        self.center_times = np.asarray([entry["t"] for entry in self.updated_centers], dtype=float)
 
         self.recovery = log[Log.ID.RECOVERY]
 
@@ -117,6 +122,15 @@ class Plotter:
                                 data=self.errors,
                                 color="red",
                                 label="Error",
+                                ylabel="[m]",
+                                mmin=-50,
+                                mmax=50,
+                    ),
+                    dict(
+                                times=self.times,
+                                data=self.errors_r,
+                                color="blue",
+                                label="R Error",
                                 ylabel="[m]",
                                 mmin=-50,
                                 mmax=50,
@@ -394,6 +408,7 @@ class Plotter:
             ax, self.snap.position, "Payload", color="red", marker="o")
 
         self.__update_arrow(0)
+        self.__update_centers(0)
 
         # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 
@@ -469,6 +484,7 @@ class Plotter:
         self.snap.position_text.set_3d_properties(z + 20, zdir=None)
         self.snap.position_text.set_text(f"Payload [{x:.0f}, {y:.0f}, {z:.0f}]")
         self.__update_arrow(index)
+        self.__update_centers(index)
 
     def __update_arrow(self, index):
         if self.snap.position_arrow is not None:
@@ -492,6 +508,53 @@ class Plotter:
                     linewidth=2,
                     arrow_length_ratio=0.2,
         )
+
+    def __update_centers(self, index):
+        # Remove the previously displayed center, circle, and label.
+        for artist in self.snap.center_artists:
+            artist.remove()
+
+        self.snap.center_artists.clear()
+
+        time = self.times[index]
+
+        # Find the last record whose timestamp is <= selected time.
+        center_index = np.searchsorted(self.center_times, time, side="right") - 1
+
+        # No center has been recorded yet.
+        if center_index < 0: return
+
+        entry = self.updated_centers[center_index]
+
+        center = np.array(entry["c"], dtype=float, copy=True)
+        radius = float(entry["r"])
+
+        center[Z] = self.positions[index, Z]
+
+        ax = self.snap.position_point.axes
+        angles = np.linspace(0.0, 2.0 * np.pi, 200)
+
+        point, = ax.plot(
+            [center[X]],
+            [center[Y]],
+            [center[Z]],
+            marker="o",
+            color="blue",
+            linestyle="None"
+        )
+
+        circle, = ax.plot(
+            center[X] + radius * np.cos(angles),
+            center[Y] + radius * np.sin(angles),
+            np.full_like(angles, center[Z]),
+            color="blue",
+            linestyle="--",
+            linewidth=1.5
+        )
+
+        label = ax.text(center[X], center[Y], center[Z] + 10, f"R = {radius:.1f} m", color="blue")
+
+        self.snap.center_artists.extend([point, circle, label])
 
     def __update(self, time):
         index = np.argmin(np.abs(self.times - time))

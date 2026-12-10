@@ -2,30 +2,40 @@
     dt = 2          # s
     goal_position = [500.0, 0, 0.0]  # m; 
 
+
     max_brake = 0.5
     stabilisation_time = 5
-    r_min = 150
     opti_loops_nb = 2
     init_r_coeff = 2.1
-    radius_gain = 0.3
     # –––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
-    [controller.pid_C]
-        kp = 0.03
+    [controller.pid_O]
+        kp = 0.05
         kd = 0.5
-        ki = 0.002
-        ki_max = 400
+        ki = 0.0005
+        ki_max = 1000
 
-        min_ang_tan = 0.3
-        max_ang_tan = 0.6
+        min_ang_tan = 0.2
+        max_ang_tan = 0.5
+    
+    [controller.pid_R]
+        kp = 0.1
+        kd = 0
+        ki = 0.0005
+        ki_max = 100
+
+        r_min = 125
+        r_max = 300
+
 # ––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––––
 [simulation]
     t_sim = 3000.0                  # s
     init_pos = [0.0, 0.0, -400.0]      # m; NED coordinates
-    init_euler = [0.0, 0.0, 180.0]          # deg; NED Euler angles
+    # init_euler = [0.0, 0.0, 180.0]          # deg; NED Euler angles
     # init_euler = [0.0, 0.0, 90.0]          # deg; NED Euler angles
-    # init_euler = [0.0, 0.0, 0.0]          # deg; NED Euler angles
+    init_euler = [0.0, 0.0, 0.0]          # deg; NED Euler angles
     
     init_wind = [0.5, 0.5, 0]      # m; NED coordinates
+    # init_wind = [-0.5, -0.5, 0]      # m; NED coordinates
     # init_wind = [0.15, 0.15, 0]      # m; NED coordinates
     # init_wind = [0, 0, 0]      # m; NED coordinates
 
